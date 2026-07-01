@@ -1,0 +1,343 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create draft GitHub Release'
+        required: false
+        default: 'false'
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      SCHEME: "ImageMini Pro"
+      APP_NAME: "ImageMini Pro"
+      FILE_PREFIX: "ImageMini-Pro"
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      NOTARIZE_PASSWORD: ${{ secrets.NOTARIZE_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tooling
+        run: brew install xcodegen create-dmg
+
+      - name: Reset SwiftPM binary artifact caches
+        run: |
+          rm -rf "$HOME/Library/Caches/org.swift.swiftpm/artifacts"
+          find "$HOME/Library/Developer/Xcode/DerivedData" \
+            -path '*/SourcePackages/artifacts' -prune -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project "ImageMini Pro.xcodeproj" \
+            -scheme "$SCHEME"
+
+      # -----------------------------------------------------------------
+      # Import the Developer ID Application certificate into a temporary
+      # keychain so xcodebuild can sign the app and bundled tools.
+      #
+      # Required GitHub Secrets:
+      #   BUILD_CERTIFICATE_BASE64 — base64 of the exported .p12
+      #   P12_PASSWORD             — password for the .p12
+      #   KEYCHAIN_PASSWORD        — any string; temp-keychain password
+      #   APPLE_ID                 — Apple ID email
+      #   APPLE_TEAM_ID            — 10-char Team ID (e.g. T247WTJV77)
+      #   NOTARIZE_PASSWORD        — app-specific password from appleid.apple.com
+      #   SPARKLE_PRIVATE_KEY       — EdDSA private key for Sparkle update signing
+      # -----------------------------------------------------------------
+      - name: Import signing certificate
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          CERT_PATH="$RUNNER_TEMP/build_certificate.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          security import "$CERT_PATH" \
+            -P "$P12_PASSWORD" \
+            -A -t cert -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN_PATH"
+
+          security list-keychain -d user -s "$KEYCHAIN_PATH" $(security list-keychain -d user | tr -d '" ')
+
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION="dev-$(git rev-parse --short HEAD)"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION"
+
+      - name: Archive (Release, Developer ID, hardened runtime)
+        run: |
+          set -euo pipefail
+          mkdir -p build/archive build/export build/releases
+
+          # arm64 only — bundled dylibs (libjpeg/libpng/liblcms2) are arm64.
+          xcodebuild archive \
+            -project "ImageMini Pro.xcodeproj" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=macOS" \
+            -archivePath "build/archive/ImageMini Pro.xcarchive" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Developer ID Application" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            ENABLE_HARDENED_RUNTIME=YES \
+            ARCHS="arm64" \
+            ONLY_ACTIVE_ARCH=YES \
+            -quiet
+
+          APP_PATH="build/archive/ImageMini Pro.xcarchive/Products/Applications/${APP_NAME}.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: ${APP_NAME}.app not found in archive"
+            find build -name "${APP_NAME}.app" -type d
+            exit 1
+          fi
+
+          cp -R "$APP_PATH" "build/export/${APP_NAME}.app"
+
+          # The "Sign Bundled Tools" build phase already copied and signed the
+          # bundled binaries + dylibs with $EXPANDED_CODE_SIGN_IDENTITY_NAME
+          # (Developer ID Application) during archive. Re-sign Sparkle framework
+          # (SPM-delivered binaries are not signed with our identity).
+          APP="build/export/${APP_NAME}.app"
+          SPARKLE_FW="$APP/Contents/Frameworks/Sparkle.framework"
+          SIGN_ID="Developer ID Application"
+          if [ -d "$SPARKLE_FW" ]; then
+            echo "Re-signing Sparkle framework..."
+
+            find "$SPARKLE_FW" -type f -perm +111 \( -name "Autoupdate" -o -name "Updater" -o -name "Downloader" -o -name "Installer" \) | while read -r binary; do
+              codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$binary" 2>/dev/null || true
+            done
+
+            find "$SPARKLE_FW" -name "*.xpc" -type d | while read -r xpc; do
+              codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$xpc"
+            done
+
+            find "$SPARKLE_FW" -name "Updater.app" -type d | while read -r app; do
+              codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$app"
+            done
+
+            codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$SPARKLE_FW"
+            echo "Sparkle framework re-signed."
+          fi
+
+          # Re-sign the main app bundle (picks up re-signed framework)
+          codesign --force --sign "$SIGN_ID" --options runtime --timestamp \
+            --entitlements "ImageMini Pro/ImageMini_Pro.entitlements" "$APP"
+
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dvv "$APP" 2>&1 | grep -E "flags|Authority" || true
+
+      - name: Notarize .app
+        run: |
+          set -euo pipefail
+          APP="build/export/${APP_NAME}.app"
+          NOTARIZE_ZIP="build/export/${FILE_PREFIX}-notarize.zip"
+
+          ditto -c -k --keepParent "$APP" "$NOTARIZE_ZIP"
+
+          SUBMIT_OUT=$(xcrun notarytool submit "$NOTARIZE_ZIP" \
+            --apple-id "$APPLE_ID" \
+            --password "$NOTARIZE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait 2>&1) || true
+          echo "$SUBMIT_OUT"
+
+          SUB_ID=$(echo "$SUBMIT_OUT" | grep "id:" | head -1 | awk '{print $2}')
+          STATUS=$(echo "$SUBMIT_OUT" | grep "status:" | tail -1 | awk '{print $2}')
+          if [ "$STATUS" != "Accepted" ]; then
+            echo "::error::Notarization failed with status: $STATUS"
+            xcrun notarytool log "$SUB_ID" \
+              --apple-id "$APPLE_ID" \
+              --password "$NOTARIZE_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" || true
+            exit 1
+          fi
+
+          rm -f "$NOTARIZE_ZIP"
+
+      - name: Staple notarization ticket
+        run: |
+          set -euo pipefail
+          APP="build/export/${APP_NAME}.app"
+          for i in 1 2 3 4 5; do
+            if xcrun stapler staple "$APP"; then
+              break
+            fi
+            echo "Staple attempt $i failed, retrying in 15s..."
+            sleep 15
+          done
+          xcrun stapler validate "$APP"
+          spctl -a -t exec -vv "$APP" || true
+
+      - name: Create ZIP
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          ZIP="build/releases/${FILE_PREFIX}-${VERSION}.zip"
+          (cd build/export && ditto -c -k --keepParent "${APP_NAME}.app" "../../$ZIP")
+          ls -lh "$ZIP"
+
+      - name: Create DMG
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          DMG="build/releases/${FILE_PREFIX}-${VERSION}.dmg"
+
+          create-dmg \
+            --volname "$APP_NAME" \
+            --window-pos 200 120 \
+            --window-size 660 400 \
+            --icon-size 128 \
+            --icon "${APP_NAME}.app" 180 180 \
+            --app-drop-link 480 180 \
+            --hide-extension "${APP_NAME}.app" \
+            --no-internet-enable \
+            "$DMG" \
+            "build/export/${APP_NAME}.app"
+
+          codesign --force \
+            --sign "Developer ID Application" \
+            --timestamp \
+            "$DMG"
+
+          ls -lh "$DMG"
+
+      - name: Notarize and staple DMG
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          DMG="build/releases/${FILE_PREFIX}-${VERSION}.dmg"
+
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" \
+            --password "$NOTARIZE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ImageMini-Pro-${{ steps.version.outputs.version }}
+          path: |
+            build/releases/*.dmg
+            build/releases/*.zip
+
+      - name: Clean up keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" 2>/dev/null || true
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "ImageMini Pro ${{ steps.version.outputs.version }}"
+          draft: true
+          generate_release_notes: true
+          files: |
+            build/releases/*.dmg
+            build/releases/*.zip
+
+      - name: Update Sparkle appcast on gh-pages
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          DMG="build/releases/${FILE_PREFIX}-${VERSION}.dmg"
+          DMG_SIZE=$(stat -f%z "$DMG")
+          PUB_DATE=$(date -R)
+          APP="build/export/${APP_NAME}.app"
+          APP_BUILD_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")
+          APP_SHORT_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+
+          SPARKLE_SIGN=$(find $HOME/Library/Developer/Xcode/DerivedData/ImageMini_Pro-*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update -maxdepth 0 2>/dev/null | head -1)
+          if [ -z "$SPARKLE_SIGN" ]; then
+            SPARKLE_SIGN=$(find /Users/runner/Library/Developer/Xcode/DerivedData -name "sign_update" -path "*/sparkle/Sparkle/bin/*" 2>/dev/null | head -1)
+          fi
+          ED_SIGNATURE=""
+          if [ -n "$SPARKLE_SIGN" ] && [ -n "$SPARKLE_PRIVATE_KEY" ]; then
+            SIGN_OUTPUT=$("$SPARKLE_SIGN" "$DMG" --ed-key-file <(echo "$SPARKLE_PRIVATE_KEY"))
+            ED_SIGNATURE=$(printf '%s\n' "$SIGN_OUTPUT" | sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p')
+            if [ -z "$ED_SIGNATURE" ]; then
+              echo "::error::Failed to extract Sparkle EdDSA signature from sign_update output"
+              echo "$SIGN_OUTPUT"
+              exit 1
+            fi
+          fi
+
+          git clone --branch gh-pages --single-branch \
+            https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/lzhgus/ImageMini-Pro.git /tmp/gh-pages
+          cd /tmp/gh-pages
+
+          cat > appcast.xml << APPCAST
+          <?xml version="1.0" encoding="utf-8"?>
+          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <channel>
+              <title>ImageMini Pro Updates</title>
+              <link>https://lzhgus.github.io/ImageMini-Pro/appcast.xml</link>
+              <description>Free, open-source image optimizer for macOS</description>
+              <language>en</language>
+              <item>
+                <title>Version ${APP_SHORT_VERSION}</title>
+                <pubDate>${PUB_DATE}</pubDate>
+                <sparkle:version>${APP_BUILD_VERSION}</sparkle:version>
+                <sparkle:shortVersionString>${APP_SHORT_VERSION}</sparkle:shortVersionString>
+                <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+                <enclosure
+                  url="https://github.com/lzhgus/ImageMini-Pro/releases/download/v${APP_SHORT_VERSION}/${FILE_PREFIX}-${APP_SHORT_VERSION}.dmg"
+                  type="application/octet-stream"
+                  sparkle:edSignature="${ED_SIGNATURE}"
+                  length="${DMG_SIZE}"
+                />
+              </item>
+            </channel>
+          </rss>
+          APPCAST
+
+          sed -i '' 's/^          //' appcast.xml
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add appcast.xml
+          git commit -m "Update appcast for v${VERSION}"
+          git push

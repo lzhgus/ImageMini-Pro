@@ -1,0 +1,230 @@
+name: ImageMini Pro
+options:
+  bundleIdPrefix: com.lzhgus
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    SDKROOT: macosx
+    DEVELOPMENT_TEAM: T247WTJV77
+    CODE_SIGN_STYLE: Manual
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_APP_SANDBOX: YES
+    DEAD_CODE_STRIPPING: YES
+    COMBINE_HIDPI_IMAGES: YES
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.photography"
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LD_RUNPATH_SEARCH_PATHS:
+      - "$(inherited)"
+      - "@executable_path/../Frameworks"
+    LIBRARY_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(PROJECT_DIR)/ImageMini Pro/Resources/BundledTools/lib"
+
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.9.0"
+
+targets:
+  "ImageMini Pro":
+    type: application
+    platform: macOS
+    sources:
+      - path: "ImageMini Pro"
+        excludes:
+          - "Info.plist"
+          - "Resources/BundledTools/bin/dnglab"
+          - "Resources/BundledTools/bin/jpegoptim"
+          - "Resources/BundledTools/bin/jpegtran"
+          - "Resources/BundledTools/bin/oxipng"
+          - "Resources/BundledTools/bin/pngquant"
+    dependencies:
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "com.lzhgus.ImageMini-Pro"
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        MARKETING_VERSION: "1.0.5"
+        CURRENT_PROJECT_VERSION: 6
+        INFOPLIST_FILE: "ImageMini Pro/Info.plist"
+        CODE_SIGN_ENTITLEMENTS: "ImageMini Pro/ImageMini_Pro.entitlements"
+        DEVELOPMENT_ASSET_PATHS: "\"ImageMini Pro/Preview Content\""
+        ENABLE_PREVIEWS: YES
+        RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES: YES
+        RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY: YES
+        RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION: YES
+        RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION: YES
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+        Release:
+          CODE_SIGN_IDENTITY: "Developer ID Application"
+    preBuildScripts:
+      - name: Sign Bundled Tools
+        runOnlyWhenInstalling: false
+        script: |
+          #!/bin/bash
+          # Copy and sign bundled tools and libraries
+          # BundledTools are excluded from target membership to prevent auto-linking of .dylib files
+          # so we must copy them manually before signing.
+
+          RESOURCES_DIR="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
+          BUNDLED_TOOLS_DIR="${RESOURCES_DIR}/BundledTools"
+          BIN_DIR="${BUNDLED_TOOLS_DIR}/bin"
+          LIB_DIR="${BUNDLED_TOOLS_DIR}/lib"
+          SOURCE_TOOLS_DIR="${SRCROOT}/ImageMini Pro/Resources/BundledTools"
+
+          echo "=== Copy & Sign Bundled Tools ==="
+          echo "Source: $SOURCE_TOOLS_DIR"
+          echo "Destination: $BUNDLED_TOOLS_DIR"
+
+          # Copy BundledTools from source to app bundle Resources
+          if [ -d "$SOURCE_TOOLS_DIR" ]; then
+              mkdir -p "$BUNDLED_TOOLS_DIR"
+              rsync -a --delete "$SOURCE_TOOLS_DIR/" "$BUNDLED_TOOLS_DIR/"
+              echo "Copied BundledTools to app bundle"
+          else
+              echo "error: Source BundledTools not found at: $SOURCE_TOOLS_DIR"
+              exit 1
+          fi
+
+          # Find signing identity
+          IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY_NAME}"
+          if [ -z "$IDENTITY" ]; then
+              # Fallback to finding Apple Development identity
+              IDENTITY=$(security find-identity -p codesigning -v | grep "Apple Development" | head -1 | awk -F'"' '{print $2}')
+          fi
+
+          if [ -z "$IDENTITY" ]; then
+              echo "warning: No code signing identity found, using ad-hoc signing"
+              IDENTITY="-"
+          fi
+
+          echo "Signing with identity: $IDENTITY"
+
+          # Check if BundledTools exists
+          if [ ! -d "$BUNDLED_TOOLS_DIR" ]; then
+              echo "warning: BundledTools directory not found at: $BUNDLED_TOOLS_DIR"
+              echo "Available in Resources:"
+              ls -la "$RESOURCES_DIR/" 2>/dev/null || echo "Resources directory not accessible"
+              exit 0
+          fi
+
+          # Get entitlements path
+          ENTITLEMENTS_PATH="${SRCROOT}/bundled_tools.entitlements"
+          if [ ! -f "$ENTITLEMENTS_PATH" ]; then
+              ENTITLEMENTS_PATH="${PROJECT_DIR}/bundled_tools.entitlements"
+          fi
+
+          echo "Entitlements: $ENTITLEMENTS_PATH"
+
+          # Sign all libraries first (dependencies must be signed before dependents)
+          if [ -d "$LIB_DIR" ]; then
+              echo "Signing libraries in: $LIB_DIR"
+              for lib in "$LIB_DIR"/*.dylib; do
+                  if [ -f "$lib" ]; then
+                      lib_name=$(basename "$lib")
+                      echo "  Signing library: $lib_name"
+                      if [ -f "$ENTITLEMENTS_PATH" ]; then
+                          codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_PATH" --options runtime "$lib" 2>&1
+                      else
+                          codesign --force --sign "$IDENTITY" --options runtime "$lib" 2>&1
+                      fi
+                      if [ $? -eq 0 ]; then
+                          echo "  ✅ Successfully signed $lib_name"
+                      else
+                          echo "  ❌ Failed to sign $lib_name"
+                      fi
+                  fi
+              done
+          else
+              echo "warning: No lib directory found at: $LIB_DIR"
+          fi
+
+          # Sign all tools
+          if [ -d "$BIN_DIR" ]; then
+              echo "Signing tools in: $BIN_DIR"
+              for tool in jpegoptim jpegtran oxipng pngquant dnglab; do
+                  if [ -f "$BIN_DIR/$tool" ]; then
+                      echo "  Signing tool: $tool"
+                      if [ -f "$ENTITLEMENTS_PATH" ]; then
+                          codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_PATH" --options runtime "$BIN_DIR/$tool" 2>&1
+                      else
+                          codesign --force --sign "$IDENTITY" --options runtime "$BIN_DIR/$tool" 2>&1
+                      fi
+                      if [ $? -eq 0 ]; then
+                          echo "  ✅ Successfully signed $tool"
+                      else
+                          echo "  ❌ Failed to sign $tool"
+                      fi
+                  else
+                      echo "  ⚠️ Tool not found: $tool"
+                  fi
+              done
+          else
+              echo "warning: No bin directory found at: $BIN_DIR"
+          fi
+
+          echo "=== Bundled tools signing complete ==="
+
+  "ImageMini ProTests":
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: "ImageMini ProTests"
+    dependencies:
+      - target: "ImageMini Pro"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "com.lzhgus.ImageMini-ProTests"
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        MARKETING_VERSION: "1.0.5"
+        CURRENT_PROJECT_VERSION: 6
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/ImageMini Pro.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ImageMini Pro"
+
+  "ImageMini ProUITests":
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: "ImageMini ProUITests"
+    dependencies:
+      - target: "ImageMini Pro"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "com.lzhgus.ImageMini-ProUITests"
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        MARKETING_VERSION: "1.0.5"
+        CURRENT_PROJECT_VERSION: 6
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+        TEST_TARGET_NAME: "ImageMini Pro"
+
+schemes:
+  "ImageMini Pro":
+    build:
+      targets:
+        "ImageMini Pro": all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - "ImageMini ProTests"
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

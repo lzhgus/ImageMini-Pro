@@ -1,0 +1,138 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+Thumbs.db
+ehthumbs.db
+
+# Xcode user data
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad/
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.xcscmblueprint
+*.xccheckout
+*.xcworkspace/xcuserdata/
+*.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Xcode build products
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+*.dSYM
+*.app
+
+# SwiftPM
+.build/
+Package.resolved
+
+# Carthage / CocoaPods
+Carthage/Build/
+Pods/
+
+# Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+
+# C/C++ build artifacts
+*.o
+*.obj
+*.so
+*.dll
+*.exe
+*.out
+*.a
+*.lib
+*.dylib
+# Keep the bundled dylibs the app ships with (libjpeg/libpng/liblcms2)
+!ImageMini Pro/Resources/BundledTools/lib/*.dylib
+
+# Rust
+Cargo.lock
+/target/
+
+# Editor temp files
+*.swp
+*.swo
+*.tmp
+*.orig
+*~
+
+# Profiling data
+*.profraw
+*.profdata
+
+# Backup files
+*.backup
+*.backup2
+*.backup3
+*.pbxproj.backup*
+
+# Screenshots (local only)
+Screenshot *.png
+
+# Temporary documentation / fix notes (not project docs)
+BUNDLED_TOOLS_FIX_SUMMARY.md
+COMPLETE_FIX_INSTRUCTIONS.md
+OPTIMIZATION_FIX_PLAN.md
+PERMANENT_FIX_SUMMARY.md
+UPDATED_BUILD_SCRIPT.md
+XCODE_BUILD_SCRIPT_INLINE.md
+XCODE_DETAILED_GUIDE.md
+XCODE_MANUAL_STEPS.md
+PROJECT_STATUS.md
+IMPLEMENTATION_PLAN.md
+
+# Bundled tool binaries (built locally, not committed)
+ImageMini Pro/Resources/bin/
+ImageMini Pro/Resources/lib/
+
+# Tools build outputs (keep source, ignore artifacts)
+tools/*/build/
+tools/*/DerivedData/
+tools/*/*.xcarchive
+tools/*/target/
+tools/*/Cargo.lock
+
+# Test output
+*.xcresult
+
+# Local configuration
+*.local
+*.env
+
+# Claude Code
+.claude/
+
+# Bundled entitlements (temp)
+bundled_tools.entitlements
+.omx/
+
+# Local-only scripts (not shipped with the open-source repo)
+scripts/
+
+# AI agent tooling
+.serena/
+
+# Vendored third-party source (1.3GB, not needed — app uses prebuilt bin/)
+tools/dnglab/
+docs/superpowers/
+
+# Secrets
+*.p12
+
+# Generated Xcode project (use xcodegen)
+*.xcodeproj
+
