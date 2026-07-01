@@ -53,8 +53,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "com.lzhgus.ImageMini-Pro"
         PRODUCT_NAME: "$(TARGET_NAME)"
-        MARKETING_VERSION: "1.0.5"
-        CURRENT_PROJECT_VERSION: 6
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: 7
         INFOPLIST_FILE: "ImageMini Pro/Info.plist"
         CODE_SIGN_ENTITLEMENTS: "ImageMini Pro/ImageMini_Pro.entitlements"
         DEVELOPMENT_ASSET_PATHS: "\"ImageMini Pro/Preview Content\""
@@ -187,8 +187,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "com.lzhgus.ImageMini-ProTests"
         PRODUCT_NAME: "$(TARGET_NAME)"
-        MARKETING_VERSION: "1.0.5"
-        CURRENT_PROJECT_VERSION: 6
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: 7
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_EMIT_LOC_STRINGS: NO
         BUNDLE_LOADER: "$(TEST_HOST)"
@@ -205,8 +205,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: "com.lzhgus.ImageMini-ProUITests"
         PRODUCT_NAME: "$(TARGET_NAME)"
-        MARKETING_VERSION: "1.0.5"
-        CURRENT_PROJECT_VERSION: 6
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: 7
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_EMIT_LOC_STRINGS: NO
         TEST_TARGET_NAME: "ImageMini Pro"
