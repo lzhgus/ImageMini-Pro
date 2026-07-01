@@ -47,6 +47,7 @@ targets:
           - "Resources/BundledTools/bin/jpegtran"
           - "Resources/BundledTools/bin/oxipng"
           - "Resources/BundledTools/bin/pngquant"
+          - "Resources/BundledTools/lib/*.dylib"
     dependencies:
       - package: Sparkle
     settings:
@@ -135,9 +136,9 @@ targets:
                       lib_name=$(basename "$lib")
                       echo "  Signing library: $lib_name"
                       if [ -f "$ENTITLEMENTS_PATH" ]; then
-                          codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_PATH" --options runtime "$lib" 2>&1
+                          codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_PATH" --options runtime --timestamp "$lib" 2>&1
                       else
-                          codesign --force --sign "$IDENTITY" --options runtime "$lib" 2>&1
+                          codesign --force --sign "$IDENTITY" --options runtime --timestamp "$lib" 2>&1
                       fi
                       if [ $? -eq 0 ]; then
                           echo "  ✅ Successfully signed $lib_name"
@@ -157,9 +158,9 @@ targets:
                   if [ -f "$BIN_DIR/$tool" ]; then
                       echo "  Signing tool: $tool"
                       if [ -f "$ENTITLEMENTS_PATH" ]; then
-                          codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_PATH" --options runtime "$BIN_DIR/$tool" 2>&1
+                          codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_PATH" --options runtime --timestamp "$BIN_DIR/$tool" 2>&1
                       else
-                          codesign --force --sign "$IDENTITY" --options runtime "$BIN_DIR/$tool" 2>&1
+                          codesign --force --sign "$IDENTITY" --options runtime --timestamp "$BIN_DIR/$tool" 2>&1
                       fi
                       if [ $? -eq 0 ]; then
                           echo "  ✅ Successfully signed $tool"
