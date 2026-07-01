@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>ImageMini Pro Updates</title>
+    <link>https://lzhgus.github.io/ImageMini-Pro/appcast.xml</link>
+    <description>Free, open-source image optimizer for macOS</description>
+    <language>en</language>
+    <item>
+      <title>Version 1.1.0</title>
+      <pubDate>Wed, 01 Jul 2026 04:41:07 +0000</pubDate>
+      <sparkle:version>7</sparkle:version>
+      <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure
+        url="https://github.com/lzhgus/ImageMini-Pro/releases/download/v1.1.0/ImageMini-Pro-1.1.0.dmg"
+        type="application/octet-stream"
+        sparkle:edSignature="GODjzLip1go4ScU//vq97+iRqaixHpE1opf/9g/YrgJcPHcNLUejizgsZbzcpQcQPqwL7XbZra5fWsiuvmGVCg=="
+        length="14567880"
+      />
+    </item>
+  </channel>
+</rss>
