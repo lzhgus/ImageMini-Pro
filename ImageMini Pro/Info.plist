@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>SUFeedURL</key>
-	<string>https://lzhgus.github.io/ImageMini-Pro/appcast.xml</string>
+	<string>https://dl.lzhgus.com/appcast/imagemini-pro.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>c3xaKUJIOJ3qF9+51iLr1/CxskdbxDaHDjeU5Wqx9aE=</string>
 	<key>SUEnableAutomaticChecks</key>

@@ -15,7 +15,7 @@ and RAW (DNG) files to shrink them without losing quality — powered by
 
 Download the latest signed and notarized build from GitHub Releases:
 
-→ **[ImageMini Pro on GitHub Releases](https://github.com/lzhgus/ImageMini-Pro/releases/latest)**
+→ **[ImageMini Pro on GitHub Releases](https://dl.lzhgus.com/imagemini-pro/latest?src=readme)**
 
 Download the `.dmg`, drag ImageMini Pro to your Applications folder, and launch
 it. Drop image files onto the window to optimize.
